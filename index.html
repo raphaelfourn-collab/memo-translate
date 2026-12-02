@@ -250,7 +250,7 @@
   .card-img-wrap {
     position: relative;
     width: 100%;
-    height: 120px;
+    height: 150px;
     overflow: hidden;
     border-radius: 3px;
     background: var(--surface);
@@ -278,6 +278,25 @@
   @keyframes pulse {
     0%, 100% { opacity: 0.4; }
     50% { opacity: 1; }
+  }
+
+  .panel-img {
+    width: 100%;
+    height: 220px;
+    object-fit: cover;
+    border-radius: 3px;
+    margin-bottom: 1rem;
+    opacity: 0;
+    transition: opacity 0.4s;
+  }
+
+  .quiz-img {
+    width: min(480px, 80vw);
+    height: 260px;
+    object-fit: cover;
+    border-radius: 3px;
+    opacity: 0;
+    transition: opacity 0.4s;
   }
 
   /* Story mode */
@@ -745,6 +764,7 @@
     <button class="panel-close" onclick="closePanel()">✕</button>
     <div class="panel-card-id" id="panelId"></div>
     <div class="panel-name" id="panelNameDisplay"></div>
+    <img id="panelImg" class="panel-img" alt="" style="display:none" />
     <div class="panel-grid">
       <div class="panel-item">
         <label>Personne / Personnage</label>
@@ -779,16 +799,19 @@
       <div class="story-slot-label">Personne</div>
       <div class="story-slot-card" id="slotCard0">?</div>
       <div class="story-slot-name" id="slotName0">—</div>
+      <img class="story-img" id="slotImg0" alt="" style="display:none" />
     </div>
     <div class="story-slot" id="slot1" onclick="selectSlot(1)">
       <div class="story-slot-label">Action</div>
       <div class="story-slot-card" id="slotCard1">?</div>
       <div class="story-slot-name" id="slotName1">—</div>
+      <img class="story-img" id="slotImg1" alt="" style="display:none" />
     </div>
     <div class="story-slot" id="slot2" onclick="selectSlot(2)">
       <div class="story-slot-label">Objet</div>
       <div class="story-slot-card" id="slotCard2">?</div>
       <div class="story-slot-name" id="slotName2">—</div>
+      <img class="story-img" id="slotImg2" alt="" style="display:none" />
     </div>
   </div>
   <div class="story-picker" id="storyPicker"></div>
@@ -798,6 +821,7 @@
 <div class="quiz-card hidden" id="quizPanel">
   <div class="quiz-score" id="quizScore">Score : <b>0</b> / 0</div>
   <div class="quiz-display" id="quizDisplay"></div>
+  <img id="quizImg" class="quiz-img" alt="" style="display:none" />
   <div class="quiz-reveal" id="quizReveal"></div>
   <div class="quiz-btns" id="quizBtns">
     <button class="quiz-btn reveal" onclick="revealQuiz()">Révéler</button>
@@ -897,11 +921,29 @@ for (const suit of SUITS) {
 }
 
 // ─── Image Pollinations ──────────────────────────────────────────────────────
-function getImageUrl(d) {
+function seedFor(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) { h = (h * 31 + str.charCodeAt(i)) >>> 0; }
+  return h;
+}
+
+function getRemoteImageUrl(d, w = 600, h = 360) {
   if (!d?.name) return null;
   const scene = [d.name, d.action, d.object].filter(Boolean).join(' ');
   const prompt = 'cinematic cartoon illustration, ' + scene + ', vivid colors, dramatic lighting, no text, no watermark';
-  return 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt) + '?width=300&height=180&nologo=true&seed=' + d.name.length;
+  return 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt) + '?width=' + w + '&height=' + h + '&nologo=true&seed=' + seedFor(scene);
+}
+
+const SUIT_CODE = {'\u2660':'S','\u2665':'H','\u2663':'C','\u2666':'D'};
+
+function getImageUrl(d, cardId, w = 600, h = 360) {
+  if (!d?.name) return null;
+  if (cardId) {
+    const suit = cardId.slice(-1);
+    const rank = cardId.slice(0, -1);
+    if (SUIT_CODE[suit]) return 'images/' + rank + SUIT_CODE[suit] + '.jpg';
+  }
+  return getRemoteImageUrl(d, w, h);
 }
 
 // ─── Render ─────────────────────────────────────────────────────────────────
@@ -932,7 +974,7 @@ function render() {
     delay++;
 
     const sound = RANK_SOUNDS[card.rank];
-    const imgUrl = showImages && hasName ? getImageUrl(d) : null;
+    const imgUrl = showImages && hasName ? getImageUrl(d, card.id) : null;
 
     div.innerHTML = `
       <div class="phonetics">${sound}</div>
@@ -952,7 +994,10 @@ function render() {
       const img = div.querySelector('.card-img');
       const loader = div.querySelector('.card-img-loader');
       img.onload = () => { loader.style.display = 'none'; img.style.opacity = '1'; };
-      img.onerror = () => { div.querySelector('.card-img-wrap').style.display = 'none'; };
+      img.onerror = () => {
+        if (!img.dataset.fb) { img.dataset.fb = '1'; img.src = getRemoteImageUrl(d); }
+        else { div.querySelector('.card-img-wrap').style.display = 'none'; }
+      };
     }
 
     div.onclick = () => openPanel(card.id);
@@ -1022,6 +1067,7 @@ function updateStoryPanel() {
       cardEl.textContent = '?';
       cardEl.style.color = 'var(--muted)';
       nameEl.textContent = '—';
+      document.getElementById('slotImg' + i).style.display = 'none';
       return;
     }
     const card = ALL_CARDS.find(c => c.id === cardId);
@@ -1029,6 +1075,17 @@ function updateStoryPanel() {
     cardEl.innerHTML = `<span style="color:var(--text)">${card.rank}</span><span style="color:${SUIT_C[card.suit]}">${card.suit}</span>`;
     const parts = [d.name, d.action, d.object];
     nameEl.textContent = [d.name, d.action, d.object][i] || d.name;
+    const imgEl = document.getElementById('slotImg' + i);
+    const url = getImageUrl(d, cardId, 320, 200);
+    if (url) {
+      imgEl.style.opacity = '0';
+      imgEl.src = url;
+      imgEl.style.display = 'block';
+      imgEl.onerror = () => { imgEl.onerror = null; const r = getRemoteImageUrl(d, 320, 200); if (r) imgEl.src = r; else imgEl.style.display = 'none'; };
+      imgEl.onload = () => { imgEl.style.opacity = '1'; };
+    } else {
+      imgEl.style.display = 'none';
+    }
   });
 
   // Build sentence
@@ -1069,6 +1126,17 @@ function openPanel(id) {
   panelId.innerHTML = `<span style="color:var(--text)">${card.rank}</span><span style="color:var(--${suitColor}); font-size:2rem;">${card.suit}</span>`;
 
   document.getElementById('panelNameDisplay').textContent = d.name || '—';
+  const pImg = document.getElementById('panelImg');
+  const pUrl = getImageUrl(d, id, 800, 450);
+  if (pUrl) {
+    pImg.style.opacity = '0';
+    pImg.src = pUrl;
+    pImg.style.display = 'block';
+    pImg.onerror = () => { pImg.onerror = null; const r = getRemoteImageUrl(d, 800, 450); if (r) pImg.src = r; else pImg.style.display = 'none'; };
+    pImg.onload = () => { pImg.style.opacity = '1'; };
+  } else {
+    pImg.style.display = 'none';
+  }
   document.getElementById('editName').value = d.name || '';
   document.getElementById('editAction').value = d.action || '';
   document.getElementById('editObject').value = d.object || '';
@@ -1159,6 +1227,7 @@ function showQuizCard() {
     return;
   }
   revealed = false;
+  document.getElementById('quizImg').style.display = 'none';
   const card = quizCards[quizIdx];
   const sColor = SUIT_COLORS[card.suit];
   document.getElementById('quizDisplay').innerHTML = `<span style="color:var(--text)">${card.rank}</span><span style="color:var(--${sColor})">${card.suit}</span>`;
@@ -1177,6 +1246,15 @@ function revealQuiz() {
   if (d.action) text += ` · ${d.action}`;
   document.getElementById('quizReveal').textContent = text;
   document.getElementById('quizReveal').classList.add('visible');
+  const qImg = document.getElementById('quizImg');
+  const qUrl = getImageUrl(d, card.id, 640, 400);
+  if (qUrl) {
+    qImg.style.opacity = '0';
+    qImg.src = qUrl;
+    qImg.style.display = 'block';
+    qImg.onerror = () => { qImg.onerror = null; const r = getRemoteImageUrl(d, 640, 400); if (r) qImg.src = r; else qImg.style.display = 'none'; };
+    qImg.onload = () => { qImg.style.opacity = '1'; };
+  }
   document.getElementById('quizBtns').innerHTML = `
     <button class="quiz-btn correct" onclick="markQuiz(true)">✓ Connu</button>
     <button class="quiz-btn wrong" onclick="markQuiz(false)">✕ Raté</button>
